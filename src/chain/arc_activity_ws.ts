@@ -78,6 +78,13 @@ export class ArcActivityWatcher {
     this.connecting = true;
     try {
       this.provider = new ethers.WebSocketProvider(this.wssUrl);
+      // ethers 不把底层 ws 的 error 转发给 provider 的 "error" 事件；
+      // 不挂这个 handler，TLS/网络错误会作为未捕获异常杀死整个 Node 进程。
+      // @ts-ignore
+      if (this.provider.websocket) {
+        // @ts-ignore
+        this.provider.websocket.on("error", () => {});
+      }
     } catch (e: any) {
       this.lastError = `WS init fail: ${String(e?.message || e).slice(0, 120)}`;
       this.connecting = false;
