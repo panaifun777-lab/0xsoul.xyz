@@ -38,7 +38,7 @@
 | 编号 | 事项 | 默认值 / 选项 |
 |---|---|---|
 | N1 | 试点范围 | 自用先行（推荐）/ 对外 |
-| N2 | 确认阈值 | 沿用 0.10 / 0.50 / 1.00 SOL、3 分钟 / 免确认线改 0 全确认 |
+| N2 | 确认阈值 | **无免确认档（已与网关运行时对齐）**：`allConfirm=true`、`exemptSingleSol=0`；强确认线 1 SOL、日累计 0.5 SOL、有效期 3 分钟；`sell/graduate/transfer/config` 强制强确认。原 0.10 / 0.50 / 1.00 SOL 提案已作废，勿再引用。 |
 | N3 | 发币门时点 | 参数表六处全定才开（推荐）/ 先开 85 SOL 窄门 |
 | P0-1 | 金库阈值与时间锁 | 默认 2-of-3、24h；按链上字节码核验结果定稿 |
 | P0-2 | 工具 allowlist / mint allowlist | 默认 Jupiter/System/ComputeBudget/SPL/Token-2022/ATA；mint 待填 |
