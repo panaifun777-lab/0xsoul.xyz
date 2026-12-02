@@ -234,8 +234,8 @@ pub struct AgentPassport {
 | :--- | :--- | :--- | :--- | :--- |
 | 1 | 代币发行创建费 | Solana | `launch_token` 指令内向 `fee_receiver` 转账 | 0.02 SOL / 次 |
 | 2 | 联合曲线交易手续费 | Solana | 买卖各扣 1%（`TRADING_FEE_BPS=100`），其中 `GANG_PROTOCOL_FEE_BPS` 归协议 | 20 bps 归协议 |
-| 3 | 毕业注入 DEX 服务费 | Solana | 满标时按档位收取（MICRO 0.3 / STANDARD 0.5 / WHALE 0.85 SOL） | 按档位 |
-| 4 | x402 信号订阅费 | Solana | `GET /v1/signals/alpha` 返回 402，付款后解锁 | 0.005 SOL / 次 |
+| 3 | 毕业注入 DEX 服务费 | Solana | 满标时按档位收取（MICRO 0.25 / STANDARD 0.5 / WHALE 0.85 SOL） | 按档位 |
+| 4 | x402 信号订阅费 | Solana | `GET /v1/signals/alpha` 返回 402，付款后解锁 | 按档位 0.1/0.25/1/5 USDC（权威价目 `/v1/x402/prices`），feeSol 0.005 |
 | 5 | `.soul` 域名注册与续费 | **Arc L1** | `ArcNameRegistrar` 的 `transferFrom(payer, treasury, price)` 直接进 beneficiary | 8 / 16 / 160 USDC 每年 |
 
 ### 4.2 收益地址的正确配置方式
@@ -285,7 +285,7 @@ validateRevenueConfig()  // 缺少任一环境变量时返回 { ok: false, missi
 
 | 档位 | SOL | 定位 | 毕业注入费 |
 | :--- | :--- | :--- | :--- |
-| `MICRO` | 30 | 社区 Meme 快速启动 | 0.3 SOL |
+| `MICRO` | 25 | 社区 Meme 快速启动 | 0.25 SOL |
 | **`STANDARD`（默认）** | **50** | 流动性与门槛最佳平衡 | **0.5 SOL** |
 | `WHALE` | 85 | 完全对齐 gang.fun / pump.fun | 0.85 SOL |
 
@@ -309,7 +309,7 @@ GRADUATION_TARGET_SOL=50
 | 前端 | `src/gateway/zero_ui.ts` | `renderZeroUi(targetSol)` 注入，前端不再硬编码 |
 
 > **大用户适配说明**：巨鲸级项目可直接使用 `WHALE` 档（85 SOL）获得更高流动性深度；
-> 社区项目使用 `MICRO` 档（30 SOL）快速毕业。三档并存，无需改代码。
+> 社区项目使用 `MICRO` 档（25 SOL）快速毕业。三档并存，无需改代码。
 
 ---
 

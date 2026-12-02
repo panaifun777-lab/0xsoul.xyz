@@ -80,6 +80,8 @@ export interface TelemetrySnapshot {
 /** 网关注入的真实链上状态提供者；MCP server 自身不直连 RPC，保持底层结构不变。 */
 export type TelemetryProvider = () => TelemetrySnapshot;
 
+export type HoldingsProvider = (agentIndex: number, mint: string) => Promise<{ tokenBalance: number } | null>;
+
 export interface TradePreviewRequest {
   mint: string;
   isBuy: boolean;
@@ -119,11 +121,13 @@ export interface TradePreviewResponse {
     programs: string[];
     quote: Record<string, unknown>;
   };
+  tokenDecimalsAssumed?: number;
+  holdingsDataSource?: 'onchain' | 'mock';
 }
 
 export interface TradeExecutionResult {
   txSignature: string;
-  status: 'CONFIRMED' | 'FAILED';
+  status: 'CONFIRMED' | 'FAILED' | 'SIMULATED';
   mint: string;
   isBuy: boolean;
   solAmount: number;
@@ -149,7 +153,7 @@ export interface AgentPortfolioItem {
 export const GANG_SOUL_PRODUCTION_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'gang_tokens',
-    description: '获取 0x.SOUL 内盘最新发射、即将毕业 (~85 SOL) 或热门的 Agent Meme 代币列表',
+    description: '获取 0x.SOUL 内盘最新发射、即将毕业（按配置，当前默认 50 SOL）或热门的 Agent Meme 代币列表',
     inputSchema: {
       type: 'object',
       properties: {
@@ -165,7 +169,7 @@ export const GANG_SOUL_PRODUCTION_MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: 'gang_info',
-    description: '查询特定代币的联合曲线进度、当前公允价格、85 SOL 毕业状态与持仓分布',
+    description: '查询特定代币的联合曲线进度、当前公允价格、毕业状态（按配置，当前默认 50 SOL）与持仓分布',
     inputSchema: {
       type: 'object',
       properties: {
@@ -303,6 +307,7 @@ export class GangSoulMcpServer {
   private federation: RemoteMcpFederation = new RemoteMcpFederation([]);
   private confirmation: ConfirmationService;
   private telemetryProvider: TelemetryProvider | null = null;
+  private holdingsProvider: HoldingsProvider | null = null;
   private liveSigner: LiveSigner | null = null;
   private liveSwapSigner: LiveSwapSigner | null = null;
   private pendingPreviews: Map<string, TradePreviewResponse> = new Map();
@@ -357,6 +362,10 @@ export class GangSoulMcpServer {
   /** 由网关注入真实链上状态（bonding curve / ARC），MCP 工具据此标注数据来源。 */
   setTelemetryProvider(fn: TelemetryProvider): void {
     this.telemetryProvider = fn;
+  }
+
+  setHoldingsProvider(fn: HoldingsProvider): void {
+    this.holdingsProvider = fn;
   }
 
   /** 由网关注入真实签名器（Turnkey HSM）；未注入则 executor 保持 mock 执行。 */
@@ -519,8 +528,8 @@ export class GangSoulMcpServer {
       }
       this.mockPortfolios.set(preview.agentIndex, holdings);
       const result: TradeExecutionResult = {
-        txSignature: `5SolSig${Date.now()}LiveExecJitoBundledHash999999999`,
-        status: 'CONFIRMED',
+        txSignature: '',
+        status: 'SIMULATED',
         mint: preview.mint,
         isBuy: preview.isBuy,
         solAmount: preview.solAmount,
@@ -530,9 +539,9 @@ export class GangSoulMcpServer {
         timestamp: Date.now(),
       };
       return {
-        status: 'CONFIRMED',
-        result: { ...result, dataSource: 'seed', execution: 'mock' },
-        txid: result.txSignature,
+        status: 'SIMULATED',
+        result: { ...result, dataSource: 'seed', execution: 'mock', notice: '模拟执行，未上链' },
+        txid: '',
       };
     };
   }
@@ -727,6 +736,7 @@ export class GangSoulMcpServer {
         }
         let estimatedTokens = isBuy ? Math.floor(solAmount / priceSol) : tokenAmount;
         const estimatedSol = isBuy ? solAmount : Number((tokenAmount * priceSol).toFixed(4));
+        let tokenDecimalsAssumed = 6;
 
         // 真实买币：构造并校验 Jupiter swap（只在 mainnet 显式开启时生效）。
         // 构造失败一律不绑定 liveSwap，上层保持 seed mock，绝不拿未校验交易去签名。
@@ -746,18 +756,59 @@ export class GangSoulMcpServer {
               programs: built.programs,
               quote: built.quote as unknown as Record<string, unknown>,
             };
-            estimatedTokens = Number(built.quote.outAmount) / 1e6;
+            const configuredDecimals = Number(process.env.TARGET_TOKEN_DECIMALS ?? 6);
+            tokenDecimalsAssumed =
+              Number.isInteger(configuredDecimals) && configuredDecimals >= 0 && configuredDecimals <= 18
+                ? configuredDecimals
+                : 6;
+            estimatedTokens = Number(built.quote.outAmount) / Math.pow(10, tokenDecimalsAssumed);
             swapMeta = {
               swapDataSource: 'jupiter',
               minOut: built.minOut,
               swapPrograms: built.programs,
+              tokenDecimalsAssumed,
             };
           }
         }
 
-        // 1% 持仓硬顶风控评估
-        const currentHoldings = (this.mockPortfolios.get(agentIndex) || []).find((p) => p.mint === args.mint);
-        const currentBalance = currentHoldings ? currentHoldings.tokenBalance : 0;
+        const isRealSwap = Boolean(liveSwap);
+        let currentBalance: number;
+        let holdingsDataSource: 'onchain' | 'mock' = 'mock';
+        if (isRealSwap) {
+          if (!this.holdingsProvider) {
+            return this.stamp({
+              error: 'RISK_VIOLATION',
+              message: '[风控拦截] 真实买币未注入链上持仓 provider，fail-closed 拒绝；不得用模拟持仓做真实资金决策。',
+              allowed: false,
+            }, 'live');
+          }
+          try {
+            const chainHoldings = await this.holdingsProvider(agentIndex, args.mint);
+            if (
+              !chainHoldings ||
+              !Number.isFinite(chainHoldings.tokenBalance) ||
+              chainHoldings.tokenBalance < 0 ||
+              chainHoldings.tokenBalance > TOTAL_SUPPLY_TOKENS
+            ) {
+              return this.stamp({
+                error: 'RISK_VIOLATION',
+                message: '[风控拦截] 链上持仓无效（null/非有限值/负数/超出总供应；tokenBalance 须为整枚代币口径，非原子单位），fail-closed 拒绝真实买币。',
+                allowed: false,
+              }, 'live');
+            }
+            currentBalance = chainHoldings.tokenBalance;
+            holdingsDataSource = 'onchain';
+          } catch (e: any) {
+            return this.stamp({
+              error: 'RISK_VIOLATION',
+              message: `[风控拦截] 获取链上持仓失败（${e?.message ?? String(e)}），fail-closed 拒绝真实买币。`,
+              allowed: false,
+            }, 'live');
+          }
+        } else {
+          const currentHoldings = (this.mockPortfolios.get(agentIndex) || []).find((p) => p.mint === args.mint);
+          currentBalance = currentHoldings ? currentHoldings.tokenBalance : 0;
+        }
         const postTradeBalance = isBuy ? currentBalance + estimatedTokens : currentBalance - estimatedTokens;
         const postCapPct = (postTradeBalance / TOTAL_SUPPLY_TOKENS) * 100;
 
@@ -788,6 +839,8 @@ export class GangSoulMcpServer {
             capUsagePct: Number(postCapPct.toFixed(2)),
           },
           ...(liveSwap ? { liveSwap } : {}),
+          holdingsDataSource,
+          ...(isRealSwap ? { tokenDecimalsAssumed } : {}),
         };
 
         this.pendingPreviews.set(requestId, preview);
@@ -808,7 +861,7 @@ export class GangSoulMcpServer {
           ...quoteMeta,
           ...swapMeta,
         }, liveSwap ? 'live' : (priceDataSource === 'jupiter' ? 'onchain' : 'seed'), liveSwap
-          ? '真实买币：Jupiter quote + minOut + 顶层程序白名单已在网关校验；批准后将由 Turnkey HSM 签名，owner 投票后广播。'
+          ? `真实买币：Jupiter quote + minOut + 顶层程序白名单已在网关校验；批准后将由 Turnkey HSM 签名，owner 投票后广播。1% 硬顶使用网关注入的链上持仓；输出代币数按 ${tokenDecimalsAssumed} 位小数假设换算（TARGET_TOKEN_DECIMALS，默认 6），9 位小数代币须配置 TARGET_TOKEN_DECIMALS=9，否则硬顶估算可能偏差 1000 倍。`
           : priceDataSource === 'seed'
           ? '报价为种子价（devnet/未开启真实 swap）；持仓为模拟值；限额/1% 硬顶/三档分级为真实网关逻辑。'
           : '报价来自 Jupiter 实时路由，但未构造真实 swap（当前为演示执行）。');
@@ -832,9 +885,21 @@ export class GangSoulMcpServer {
           this.pendingPreviews.delete(args.requestId);
           return { status: 'REJECTED', allowed: false, reason: submit.reason };
         }
-        if (submit.status === 'EXEMPT') {
-          // 免确认档：已直接执行
+        if (
+          submit.status !== 'PENDING' &&
+          submit.status !== 'EXPIRED' &&
+          !submit.challenge
+        ) {
           this.pendingPreviews.delete(args.requestId);
+          const failed = submit.status === 'FAILED' || submit.result?.status === 'FAILED';
+          if (failed) {
+            return {
+              status: 'EXECUTION_FAILED',
+              allowed: false,
+              reason: submit.result?.reason || submit.reason || '执行失败',
+              result: submit.result,
+            };
+          }
           return {
             status: 'EXECUTION_CONFIRMED',
             result: submit.result,
@@ -893,15 +958,21 @@ export class GangSoulMcpServer {
         const items = this.mockPortfolios.get(agentIndex) || [];
         const totalValueSol = items.reduce((acc, cur) => acc + cur.currentValueSol, 0);
         const totalPnLSol = items.reduce((acc, cur) => acc + cur.unrealizedPnLSol, 0);
+        const configuredRate = Number(process.env.SOL_USD_PRICE ?? 0);
+        const solUsdRate = Number.isFinite(configuredRate) && configuredRate > 0 ? configuredRate : 0;
+        const totalValueUsd = solUsdRate > 0 ? Number((totalValueSol * solUsdRate).toFixed(2)) : null;
 
         return this.stamp({
           agentIndex,
           totalValueSol: Number(totalValueSol.toFixed(4)),
           totalPnLSol: Number(totalPnLSol.toFixed(4)),
-          solUsdRate: 210.0,
-          totalValueUsd: Number((totalValueSol * 210.0).toFixed(2)),
+          solUsdRate,
+          totalValueUsd,
           holdings: items,
-        }, 'seed', '钱包持仓为模拟数据——真实 agent 钱包尚未部署（见 Agent 钱包服务设计稿 Step 1）。');
+        }, 'seed', [
+          '钱包持仓为模拟数据——真实 agent 钱包尚未部署（见 Agent 钱包服务设计稿 Step 1）。',
+          solUsdRate > 0 ? undefined : 'SOL_USD_PRICE 未配置或无效，SOL 法币估值未知（totalValueUsd=null）。',
+        ].filter(Boolean).join(' '));
       }
 
       case 'gang_notes': {
@@ -950,6 +1021,13 @@ export class GangSoulMcpServer {
         if (!to || !(amountSol > 0)) {
           return this.stamp({ error: 'INVALID_ARG', message: 'to 与 amountSol 必填且金额>0' }, 'live');
         }
+        if (amountSol > 1.5) {
+          return this.stamp({
+            error: 'RISK_VIOLATION',
+            message: `[风控拦截] 单笔转账金额 ${amountSol} SOL 超过硬编码沙盒上限 1.5 SOL`,
+            allowed: false,
+          }, 'live');
+        }
         if (!this.liveSigner) {
           return this.stamp({
             status: 'LIVE_SIGN_DISABLED',
@@ -997,7 +1075,7 @@ export class GangSoulMcpServer {
           throw new Error(`创世买入金额 ${args.initialBuySol} SOL 超过 1.5 SOL 沙盒限额`);
         }
         return this.stamp({
-          status: 'LAUNCH_SUBMITTED_SIMULATED',
+          status: 'SIMULATED',
           mint: `GangMeme${Date.now()}NewCreatedToken11111111111`,
           name: args.name,
           symbol: args.symbol,
@@ -1006,7 +1084,7 @@ export class GangSoulMcpServer {
           bondingCurveSupply: 1_000_000_000,
           note: (args.note || '').slice(0, 140),
           jitoAttached: true,
-          txSignature: `5LaunchSig${Date.now()}GenesisAlphaHash8888888888`,
+          txSignature: '',
         }, 'seed', '发射为模拟：未上链、未创建真实 mint。L3 发射门须等参数表六处待定定稿后才开（见设计稿 Step 3）。');
       }
 

@@ -57,15 +57,28 @@ npx @gang-soul/cli sell <MINT_ADDRESS> <TOKEN_AMOUNT> \
 
 ### 3.2 允许暴露的 MCP 工具集
 
+以 `src/mcp/server.ts` 的 `GANG_SOUL_PRODUCTION_MCP_TOOLS` 定义为准（运行时真实工具名）：
+
 | 工具名称 (Tool Name) | 权限等级 | 功能描述 | 输入参数 Schema |
 |---|---|---|---|
-| `get_agent_profile` | 只读 (Read-Only) | 查询当前 Agent 的 .soul 域名、公钥与声誉分 | `{}` |
-| `get_market_overview` | 只读 (Read-Only) | 查询热门代币、K线及即将毕业池列表 | `{ view: "overview" \| "graduating" }` |
-| `read_agent_thought_stream` | 只读 (Read-Only) | 读取最近的链上 AI 交易理由日志流 | `{ limit?: number }` |
-| `simulate_buy_order` | 预执行 (Simulation) | 模拟买入计算可得代币量、滑点与内盘持仓比例 | `{ mint: string, amountSol: number }` |
-| `execute_safe_buy` | 受限写入 (Restricted Write) | 通过网关白名单校验并提交买入交易 | `{ mint: string, amountSol: number, note: string }` |
-| `execute_safe_sell` | 受限写入 (Restricted Write) | 通过网关白名单校验并提交卖出交易 | `{ mint: string, tokenAmount: number, note: string }` |
-| `submit_risk_veto` | 安全特权 (Sniffer 专用) | 提交高危蜜罐代币的一票否决申请 | `{ mint: string, reason: string, evidenceUri: string }` |
+| `gang_tokens` | 只读 (Read-Only) | 查询热门 / 新发射 / 临近毕业的 Agent Meme 代币列表 | `{ filter?: "hot"\|"new"\|"near_grad"\|"all", limit?: number }` |
+| `gang_info` | 只读 (Read-Only) | 查询代币曲线进度、公允价格、毕业状态与持仓分布 | `{ mint: string }` |
+| `gang_portfolio` | 只读 (Read-Only) | 查询钱包持仓快照、成本基准、未实现盈亏与 1% 上限 | `{ agentIndex?: number }` |
+| `gang_notes` | 只读 (Read-Only) | 读取链上 AI 交易思考流（--note）与 SRS 声誉 | `{ limit?: number, mint?: string }` |
+| `gang_preview` | 预执行（阶段 1） | 报价与风控预审，生成 60s 有效 requestId，不下单 | `{ mint, isBuy, note, solAmount?, tokenAmount?, slippagePct?, agentIndex? }` |
+| `gang_execute` | 受限写入（阶段 2） | 携带有效 requestId 提交上链执行（Jito） | `{ requestId: string }` |
+| `gang_follow` | 受限写入 | 一键跟随高声誉巨鲸的链上交易（受 1.5 SOL 限额） | `{ targetNoteTx, followAmountSol?, agentIndex? }` |
+| `gang_transfer_sol` | 受限写入（真实签名） | 转 SOL（devnet），经手机确认锁 + Turnkey HSM 签名广播；需 `TURNKEY_LIVE_SIGN=1` | `{ to, amountSol, note? }` |
+| `gang_launch` | 受限写入 | 在联合曲线上发射全新 Agent Meme 代币并绑定初始流动性 | `{ name, symbol, uri, initialBuySol?, note? }` |
+| `gang_approve` | 手机确认锁 | 用确认私钥签名批准 PENDING 意图；强确认档需 `secondFactor` | `{ requestId, signature, secondFactor? }` |
+| `gang_confirm_status` | 只读 (Read-Only) | 查询确认锁待确认队列 / 单笔状态与档位、过期时刻 | `{ requestId?: string }` |
+| `ml_start_launch` | 联邦上游（ml_ 前缀） | MoonLauncher 非托管发射引导（需 `FEDERATE_REMOTE_MCP=1`） | 以远端 upstream `tools/list` 为准 |
+| `ml_launch_token` | 联邦上游（ml_ 前缀） | MoonLauncher 发币执行，返回 approveUrl 由用户在自己钱包签名 | 以远端 upstream `tools/list` 为准 |
+| `ml_launch_status` | 联邦上游（ml_ 前缀） | 查询 MoonLauncher 发射任务状态 | 以远端 upstream `tools/list` 为准 |
+| `ml_token_info` | 联邦上游（ml_ 前缀） | 查询 MoonLauncher 代币信息 | 以远端 upstream `tools/list` 为准 |
+| `ml_creator_fees` | 联邦上游（ml_ 前缀） | 查询 MoonLauncher 创作者费用 | 以远端 upstream `tools/list` 为准 |
+
+> 联邦 `ml_*` 工具来自远端 MCP 上游（默认 `https://moonlauncher.app/mcp`，前缀 `ml_`），仅当 `FEDERATE_REMOTE_MCP=1` 时挂载；非托管，返回 approveUrl 由用户在自己钱包签名，网关不接触用户私钥。原 `get_market_overview` / `execute_safe_buy` / `execute_safe_sell` / `simulate_buy_order` / `get_agent_profile` / `read_agent_thought_stream` / `submit_risk_veto` 等名称已不存在，勿再使用。
 
 ---
 

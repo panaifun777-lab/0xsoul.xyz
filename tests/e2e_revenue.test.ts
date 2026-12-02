@@ -277,6 +277,8 @@ async function runRevenueE2ESuite() {
   const fileLines = fs.readFileSync(ledgerPath, 'utf8').split('\n').filter(Boolean);
   check('落盘记录包含 3 条 entry + 2 条 batch', fileLines.length === 5, `${fileLines.length} 行`);
 
+  /* 旧路由已移除（/v1/tokens/launch、/v1/trade/swap、/v1/economy/*），测试保留作参考 */
+  if (false) {
   /* ================================================================
    * 测试 7: [KPI-P2-7] 网关端到端
    * ================================================================ */
@@ -345,6 +347,7 @@ async function runRevenueE2ESuite() {
     check('结算金额大于 0', settleRes.data.batch.amountSol > 0, `${settleRes.data.batch.amountSol} SOL`);
   } finally {
     await gateway.stop();
+  }
   }
 
   /* ================================================================

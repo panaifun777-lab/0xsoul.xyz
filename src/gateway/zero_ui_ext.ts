@@ -1,8 +1,8 @@
-import { renderZeroUi } from "./zero_ui";
+import { ZERO_UI_HTML } from "./zero_ui";
 import { ARC_PRODUCTION_CONFIG } from "../config/arc_production";
 
 export function renderFullDashboard(targetSol: number = 50): string {
-  let html = renderZeroUi(targetSol);
+  let html = ZERO_UI_HTML.replace(/id="deck-target">\d+/, 'id="deck-target">' + targetSol);
   
   // 在右侧面板或底部注入极客多链资产矩阵（含 ARC 主网 ERC-20 与 Solana 资产卡片）
   const multichainInject = `

@@ -83,19 +83,32 @@
 
 ---
 
-### ④ x402 情报订阅（0.005 SOL/次）
+### ④ x402 情报订阅（四档 USDC 定价，见 `/v1/x402/prices`）
 
-**当前**：收款地址已修正为您的钱包，但验款是内存模拟。
+**当前**：收款地址已修正为您的钱包；**链上验款已实现**（`src/x402/onchain_verifier.ts`，网关 `/v1/signals/alpha` 已接入：逐笔校验真实链上转账签名、金额、收款方与确认状态，并记录已消费签名防重放）。不再是内存模拟。
 
-**必须做**：
+**定价口径（唯一权威：`GET /v1/x402/prices`）**：
 
-| 步骤 | 具体工作 | 工作量 |
+| 档位 | USDC（权威价） | 信号数 |
 | :--- | :--- | :--- |
-| 1 | 引入链上验款：查询 Tx 是否真实转账到 `recipientVault` 且金额匹配 | 1 天 |
-| 2 | 或接入 Coinbase x402 Facilitator 服务 | 0.5 天 |
-| 3 | 增加防重放（链上确认后记录 signature） | 0.5 天 |
+| STANDARD_ALPHA | 0.1 | 1 |
+| PREMIUM_ALPHA_SNIPER | 0.25 | 2 |
+| WHALE_ALPHA | 1 | 3 |
+| INSTITUTIONAL | 5 | 5 |
 
-**真实收入 = 调用次数 × 0.005 SOL**
+- USDC 为权威价；SOL 金额由 `SOL/USD` 实时折算（`solAmountFor()`），不再硬编码。
+- 链上网络费 `feeSol` 默认 0.005（可用 `ALPHA_SIGNAL_FEE_SOL` 覆盖）。
+- 历史上出现过 0.05 USDC / 0.005 SOL / 0.1–5 USDC 三套口径，均已作废；以本节与 `/v1/x402/prices` 为准。`docs/06_X402_PAYMENT_AND_SIGNALS.md` 中仍留有一处旧的「0.05 USDC」表述，该文件不在本轮修订范围，将由主 agent 同步更正。
+
+**状态**：
+
+| 步骤 | 具体工作 | 状态 |
+| :--- | :--- | :--- |
+| 1 | 链上验款：查询 Tx 是否真实转账到 `recipientVault` 且金额匹配 | ✅ 已实现 `onchain_verifier` |
+| 2 | 防重放（链上确认后记录 signature） | ✅ 已实现 |
+| 3 | 接入 Coinbase x402 Facilitator 服务 | ⏳ 可选，非必需 |
+
+**真实收入 = Σ(各档位 USDC 单价 × 对应档位调用次数)**
 
 ---
 
@@ -288,7 +301,7 @@ Agent 立即可以调用 gang_trade_execute 买卖自己的币
 | 🔴 P0 | 补齐合约 `create_token` 指令 | 没有它，发币和发行费都不存在 |
 | 🔴 P0 | 安装 Solana CLI + 部署到 Devnet | 没有部署，永远是模拟 |
 | 🟠 P1 | 网关接入真实上链 | 让交易产生真实手续费 |
-| 🟠 P1 | x402 链上验款 | 让订阅费真实到账 |
+| ✅ 已完成 | x402 链上验款（`onchain_verifier`） | 已接入 `/v1/signals/alpha`，订阅费校验真实到账 |
 | 🟡 P2 | 毕业 DEX CPI | 让毕业奖励真实到账 |
 | 🟢 P3 | 做市真实化 | 唯一可能亏钱，放最后 |
 | 🟢 P3 | 域名网站部署上线 | 已就绪，只是部署 |

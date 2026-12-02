@@ -24,6 +24,8 @@ export type PendingStatus =
   | 'EXPIRED'
   | 'EXECUTED';
 
+export type SubmitStatus = PendingStatus | 'CONFIRMED' | 'SUBMITTED' | 'FAILED' | 'SIMULATED';
+
 export type ConfirmAction = 'buy' | 'sell' | 'graduate' | 'transfer' | 'config' | 'other';
 
 export interface PendingIntent {
@@ -183,7 +185,7 @@ export class ConfirmationService {
     action: ConfirmAction,
     executor: Executor,
     meta?: { firstTimeToken?: boolean; firstTimeProgram?: boolean },
-  ): Promise<{ status: PendingStatus; intent?: PendingIntent; challenge?: string; result?: any; reason?: string }> {
+  ): Promise<{ status: SubmitStatus; intent?: PendingIntent; challenge?: string; result?: any; reason?: string }> {
     // 1) veto 优先
     if (this.vetoChecker) {
       const reason = this.vetoChecker(preview, action);
@@ -210,7 +212,7 @@ export class ConfirmationService {
     // 2) 免确认：直接执行
     if (tier === 'EXEMPT') {
       const out = await this.runExecutor(intent, executor);
-      return { status: out.status, intent, result: out.result };
+      return { status: out.status as SubmitStatus, intent, result: out.result };
     }
 
     // 3) 需确认：入队

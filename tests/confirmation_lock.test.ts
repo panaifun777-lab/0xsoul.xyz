@@ -29,7 +29,7 @@ async function runTests() {
     forcedSoftTypes: [],
     validityMs: 5_000, // 5秒方便测试超时
     slippageWarnPct: 5,
-    allConfirm: false,
+    allConfirm: false, // 单元策略测试口径；devnet 运行时 allConfirm=true，见 scripts/STEP1_SETUP_GUIDE.md
   };
 
   const service = new ConfirmationService({ policy, approver, sweepMs: 1000 });

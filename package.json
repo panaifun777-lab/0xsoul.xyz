@@ -21,7 +21,7 @@
     "init:agent": "node bin/init-agent.js",
     "squads:init": "tsx scripts/init_squads_treasury.ts",
     "verify:docs": "node scripts/verify_docs.js",
-    "test": "tsx tests/mcp_production.test.ts && tsx tests/mcp_live_execution.test.ts && tsx tests/docker_verification.test.ts && tsx tests/solana_deployment_squads.test.ts && tsx tests/test_x402_dynamic_thought.ts && tsx tests/e2e_x402_onchain.test.ts && tsx tests/p1_x402_features.test.ts"
+    "test": "tsx tests/mcp_production.test.ts && tsx tests/mcp_live_execution.test.ts && tsx tests/docker_verification.test.ts && tsx tests/solana_deployment_squads.test.ts && tsx tests/test_x402_dynamic_thought.ts && tsx tests/e2e_x402_onchain.test.ts && tsx tests/p1_x402_features.test.ts && tsx tests/confirmation_lock.test.ts && tsx tests/jupiter_swap.test.ts && tsx tests/jupiter_swap_wiring.test.ts && tsx tests/zero_ui_syntax.test.ts && tsx tests/second_factor.test.ts"
   },
   "keywords": [],
   "author": "",
@@ -30,7 +30,6 @@
   "dependencies": {
     "@fastify/cors": "^11.4.0",
     "@solana/web3.js": "^1.99.0",
-    "@sqds/multisig": "^2.1.4",
     "axios": "^1.21.0",
     "bip39": "^3.1.2",
     "bs58": "^6.0.0",

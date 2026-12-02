@@ -189,7 +189,7 @@ export const ZERO_UI_HTML = `<!DOCTYPE html>
     <div class="panel">
       <div class="panel-header">
         <span>TOKEN DYNAMICS</span>
-        <span>85 SOL CAP</span>
+        <span>50 SOL CAP</span>
       </div>
       <div class="panel-body">
         <div class="metric-box">
@@ -327,7 +327,7 @@ export const ZERO_UI_HTML = `<!DOCTYPE html>
         card.innerHTML = \`
           <div class="thought-header">
             <span class="thought-agent" style="color:var(--accent-amber)">DEX_GRADUATION</span>
-            <span>85 SOL REACHED</span>
+            <span>50 SOL REACHED</span>
           </div>
           <div class="thought-note">Token \${data.symbol} graduated! LP tokens permanently burned. Trading live on Raydium/Meteora.</div>
         \`;

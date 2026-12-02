@@ -50,6 +50,8 @@ export class ArcActivityWatcher {
   private lastError: string | undefined;
   private connecting = false;
   private stopped = false;
+  private reconnectAttempt = 0;
+  private reconnectTimer?: ReturnType<typeof setTimeout>;
 
   private readonly maxRecent = 50;
   private readonly tokenAddress: string;
@@ -70,6 +72,7 @@ export class ArcActivityWatcher {
 
   start(): void {
     this.stopped = false;
+    this.reconnectAttempt = 0;
     this.connect();
   }
 
@@ -103,6 +106,7 @@ export class ArcActivityWatcher {
     this.provider.on("block", () => {
       this.wssConnected = true;
       this.connecting = false;
+      this.reconnectAttempt = 0;
       if (!this.subscribedSince) this.subscribedSince = Date.now();
     });
 
@@ -136,8 +140,13 @@ export class ArcActivityWatcher {
   }
 
   private scheduleReconnect(): void {
-    if (this.stopped) return;
-    setTimeout(() => this.connect(), 5000);
+    if (this.stopped || this.reconnectTimer) return;
+    const delayMs = Math.min(5000 * 2 ** this.reconnectAttempt, 60000);
+    this.reconnectAttempt = Math.min(this.reconnectAttempt + 1, 10);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      this.connect();
+    }, delayMs);
   }
 
   getState(): ArcActivityState {
@@ -153,6 +162,10 @@ export class ArcActivityWatcher {
 
   stop(): void {
     this.stopped = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = undefined;
+    }
     try {
       if (this.provider) {
         // @ts-ignore

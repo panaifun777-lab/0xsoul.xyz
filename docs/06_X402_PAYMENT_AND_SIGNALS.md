@@ -22,7 +22,7 @@
        │    (未携带支付凭据)               │                                     │
        ├──────────────────────────────────►│                                     │
        │                                   │ 2. 拦截请求并生成支付 Invoice       │
-       │                                   │    (金额: 0.05 USDC 或 0.0003 SOL) │
+       │                                   │    (金额见 /v1/x402/prices 权威四档) │
        │ 3. HTTP 402 Payment Required      │                                     │
        │    Header: X-Payment-Invoice:     │                                     │
        │    { recipient, amount, token,    │                                     │

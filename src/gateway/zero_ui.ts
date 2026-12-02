@@ -774,7 +774,7 @@ export const ZERO_UI_HTML = `<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- ④ 底部链上事件跑马灯 -->
+  <!-- ④ 底部事件跑马灯（演示数据 · dataSource = seed，非链上结算） -->
   <div class="ticker ticker-bottom" id="ticker-bottom"><div class="ticker-track" id="ticker-track-bottom"></div></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1605,18 +1605,22 @@ export const ZERO_UI_HTML = `<!DOCTYPE html>
       return head + mid + '<span style="color:#64748b;font-size:0.72rem">' + note + '</span></span>';
     }
     const actionFeed = [
-      { zh: 'ARC 主网 EVM 区块确认 ✔', en: 'ARC Mainnet EVM block confirmed ✔' },
-      { zh: 'BNB Chain BEP-20 桥接同步 ✔', en: 'BNB Chain BEP-20 bridge synced ✔' },
-      { zh: 'Solana SPL 创世铸造 ✔', en: 'Solana SPL genesis minted ✔' },
-      { zh: 'x402 标准档 0.002 SOL 已链上结算', en: 'x402 Standard tier 0.002 SOL settled on-chain' },
-      { zh: 'Jito Bundle 防三明治攻击广播中', en: 'Jito Bundle broadcasting to prevent sandwich attack' },
-      { zh: '50 SOL 毕业曲线进度 9.6% ▲', en: '50 SOL graduation curve progress 9.6% ▲' },
-      { zh: '币安 Agent ID ECDSA 已验证', en: 'Binance Agent ID ECDSA verified' },
-      { zh: '网格做市累计收益 +0.4182 SOL', en: 'Grid MM cumulative profit +0.4182 SOL' }
+      { zh: 'ARC 主网 EVM 区块确认 ✔', en: 'ARC Mainnet EVM block confirmed ✔', dataSource: 'seed' },
+      { zh: 'BNB Chain BEP-20 桥接同步 ✔', en: 'BNB Chain BEP-20 bridge synced ✔', dataSource: 'seed' },
+      { zh: 'Solana SPL 创世铸造 ✔', en: 'Solana SPL genesis minted ✔', dataSource: 'seed' },
+      { zh: 'x402 档位结算演示（见 /v1/x402/prices）', en: 'x402 tier settlement demo (see /v1/x402/prices)', dataSource: 'seed' },
+      { zh: 'Jito Bundle 防三明治攻击广播中', en: 'Jito Bundle broadcasting to prevent sandwich attack', dataSource: 'seed' },
+      { zh: '50 SOL 毕业曲线进度 9.6% ▲', en: '50 SOL graduation curve progress 9.6% ▲', dataSource: 'seed' },
+      { zh: '币安 Agent ID ECDSA 已验证', en: 'Binance Agent ID ECDSA verified', dataSource: 'seed' },
+      { zh: '网格做市累计收益 +0.4182 SOL', en: 'Grid MM cumulative profit +0.4182 SOL', dataSource: 'seed' }
     ];
     function actionItemHTML(a) {
-      const txt = document.documentElement.lang === 'en' ? a.en : a.zh;
-      return '<span class="tk"><span class="dot" style="color:#00ff66;background:#00ff66"></span><span style="color:#cbd5e1">' + txt + '</span></span>';
+      const en = document.documentElement.lang === 'en';
+      const txt = en ? a.en : a.zh;
+      const demo = a.dataSource === 'seed'
+        ? '<span style="color:#f0b429;font-size:0.66rem;margin-right:4px">[' + (en ? 'DEMO · seed' : '演示·种子') + ']</span>'
+        : '';
+      return '<span class="tk"><span class="dot" style="color:#00ff66;background:#00ff66"></span>' + demo + '<span style="color:#cbd5e1">' + txt + '</span></span>';
     }
     function fillTicker(trackId, html) {
       const track = document.getElementById(trackId);
@@ -1960,7 +1964,7 @@ node init-agent.js --dry-run       # preview without writing</pre>
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'</pre>
 
-      <p class="note" data-en="Access model: read-only tools and tools/list are public. Trade tools run in a hard sandbox (max 1.5 SOL/order, max 1% supply/wallet, two-phase preview→execute) and currently return simulated results — no real funds move without operator keys. For production, front /v1/mcp with a reverse-proxy Bearer allowlist before enabling real execution.">访问模型：只读工具与 tools/list 公开。交易工具运行于硬沙盒（单笔 ≤1.5 SOL、单钱包 ≤1% 供应、两阶段 preview→execute），当前返回模拟结果——无运营方密钥不会动用真实资金。生产环境请在启用真实执行前，用反向代理 Bearer 白名单保护 /v1/mcp。</p>
+      <p class="note" data-en="Access model: read-only tools and tools/list are public. Trade tools run in a hard sandbox (max 1.5 SOL/order, max 1% supply/wallet, two-phase preview→execute): read-only and preview tools such as gang_tokens / gang_info / gang_preview return seeded demo data; real SOL transfers (gang_transfer_sol) and real token buys are signed and broadcast via Turnkey HSM, gated by the mobile confirmation lock (challenge plus STRONG-tier secondFactor) and the TURNKEY_LIVE_SIGN switch — no real funds move unless those gates pass. For production, front /v1/mcp with a reverse-proxy Bearer allowlist before enabling real execution.">访问模型：只读工具与 tools/list 公开。交易工具运行于硬沙盒（单笔 ≤1.5 SOL、单钱包 ≤1% 供应、两阶段 preview→execute）：gang_tokens / gang_info / gang_preview 等只读与预览类工具返回种子（seed）演示数据；真实 SOL 转账（gang_transfer_sol）与真实买币经 Turnkey HSM 签名并广播，受手机确认锁（challenge，STRONG 档需 secondFactor）与 TURNKEY_LIVE_SIGN 开关控制，未满足条件不会动用真实资金。生产环境请在启用真实执行前，用反向代理 Bearer 白名单保护 /v1/mcp。</p>
     </div>
 
     <h2 id="usage" data-en="⑦ Usage Guide">⑦ 使用指南</h2>

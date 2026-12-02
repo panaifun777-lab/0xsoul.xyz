@@ -41,7 +41,7 @@ pub struct BondingCurveState {
     pub pool_sol_balance: u64,     // 真实募集的 SOL (Lamports)
     pub virtual_sol_reserves: u64, // 虚拟 SOL 储备 (默认 30 SOL = 30 * 10^9)
     pub virtual_token_reserves: u64,// 虚拟 Token 储备 (默认 10.73 亿)
-    pub target_sol_graduation: u64,// 毕业硬顶 (默认 85 SOL = 85 * 10^9)
+    pub target_sol_graduation: u64,// 毕业硬顶 (按配置，当前默认 50 SOL = 50 * 10^9)
     pub total_raised: u64,         // 累计真实募集额
     pub is_graduated: bool,        // 是否已毕业进入外盘 DEX
     pub launch_mode: u8,           // 0 = BondingCurve, 1 = FairMint
@@ -80,7 +80,7 @@ $$(V_{sol} + S) \times (V_{token} - T) = k$$
 * $V_{sol} = 30 \text{ SOL}$（虚拟储备，保证初始有流动性与平滑价格）
 * $V_{token} = 1,073,000,000 \times 10^6$（虚拟代币储备）
 * 初始可供内盘购买的实际代币量为 $800,000,000 \times 10^6$（占总发行量的 80%）
-* 剩余 $200,000,000 \times 10^6$（20%）留在金库，待满 85 SOL 时注入外盘 DEX
+* 剩余 $200,000,000 \times 10^6$（20%）留在金库，待满 50 SOL（按配置，当前默认 50）时注入外盘 DEX
 
 #### 买入算法 (Buy Calculation):
 $$T_{out} = V_{token\_current} - \frac{k}{V_{sol\_current} + \Delta S_{net}}$$

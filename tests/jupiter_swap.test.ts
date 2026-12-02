@@ -2,7 +2,9 @@ import { strict as assert } from 'assert';
 import {
   ComputeBudgetProgram,
   Keypair,
+  PublicKey,
   SystemProgram,
+  TransactionInstruction,
   TransactionMessage,
   VersionedTransaction,
 } from '@solana/web3.js';
@@ -41,15 +43,7 @@ async function runTests() {
 
   const payer = Keypair.generate().publicKey;
   const mint = Keypair.generate().publicKey;
-  const message = new TransactionMessage({
-    payerKey: payer,
-    recentBlockhash: Keypair.generate().publicKey.toBase58(),
-    instructions: [
-      ComputeBudgetProgram.setComputeUnitLimit({ units: 200000 }),
-      SystemProgram.transfer({ fromPubkey: payer, toPubkey: mint, lamports: 1 }),
-    ],
-  }).compileToV0Message();
-  const unsignedHex = Buffer.from(new VersionedTransaction(message).serialize()).toString('hex');
+  const JUPITER_V6 = new PublicKey('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4');
   const quote: JupiterSwapQuote = {
     inputMint: WSOL_MINT,
     outputMint: mint.toBase58(),
@@ -58,6 +52,23 @@ async function runTests() {
     slippageBps: 50,
     minOut: '995000',
   };
+  // 模拟 Jupiter route 指令：offset 16 = inAmount, offset 24 = outAmount（实测布局）
+  function jupiterRouteIx(outAmount: bigint) {
+    const data = Buffer.alloc(32);
+    data.writeBigUInt64LE(1_000_000_000n, 16);
+    data.writeBigUInt64LE(outAmount, 24);
+    return new TransactionInstruction({ programId: JUPITER_V6, keys: [], data });
+  }
+  const message = new TransactionMessage({
+    payerKey: payer,
+    recentBlockhash: Keypair.generate().publicKey.toBase58(),
+    instructions: [
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 200000 }),
+      SystemProgram.transfer({ fromPubkey: payer, toPubkey: mint, lamports: 1 }),
+      jupiterRouteIx(1_000_000n),
+    ],
+  }).compileToV0Message();
+  const unsignedHex = Buffer.from(new VersionedTransaction(message).serialize()).toString('hex');
 
   assert.deepEqual(
     validateSwapTransaction(unsignedHex, mint.toBase58(), quote, DEFAULT_ALLOWED_PROGRAM_IDS),
@@ -84,6 +95,23 @@ async function runTests() {
     'empty program allowlist must fail',
   );
   assert.equal(validateSwapTransaction('zz', mint.toBase58(), quote, DEFAULT_ALLOWED_PROGRAM_IDS).ok, false);
+
+  // 指令 data 里的 outAmount 与 quote 不符（掉包交易）必须拒绝
+  const tamperedMessage = new TransactionMessage({
+    payerKey: payer,
+    recentBlockhash: Keypair.generate().publicKey.toBase58(),
+    instructions: [
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 200000 }),
+      SystemProgram.transfer({ fromPubkey: payer, toPubkey: mint, lamports: 1 }),
+      jupiterRouteIx(999_999n),
+    ],
+  }).compileToV0Message();
+  const tamperedHex = Buffer.from(new VersionedTransaction(tamperedMessage).serialize()).toString('hex');
+  assert.equal(
+    validateSwapTransaction(tamperedHex, mint.toBase58(), quote, DEFAULT_ALLOWED_PROGRAM_IDS).ok,
+    false,
+    'swap data outAmount mismatch must fail',
+  );
 
   process.env.JUPITER_SWAP_ENABLED = '0';
   assert.equal(

@@ -4,7 +4,7 @@ import { SolanaAgentClusterManager } from "../wallet/cluster";
 import { ARC_PRODUCTION_CONFIG } from "../config/arc_production";
 import { ZERO_UI_HTML, DOCS_UI_HTML } from "./zero_ui";
 import { DomainPricingManager } from "../soul/domain_pricing";
-import { Connection } from "@solana/web3.js";
+import { Connection, PublicKey } from "@solana/web3.js";
 import { createHash } from "crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -61,6 +61,7 @@ export class GangSoulGateway {
   private arcState: ArcTokenState = initialSeedArcState();
   private arcExpiresAt = 0;
   private arcRefreshTimer?: ReturnType<typeof setInterval>;
+  private lastArcFallbackReason?: string;
 
   /** ARC 链上实时活动订阅器（WSS 订阅 Transfer 事件） */
   private arcActivity?: ArcActivityWatcher;
@@ -95,6 +96,30 @@ export class GangSoulGateway {
         contractAddress: this.arcState.contractAddress,
       },
     }));
+
+    // 链上持仓 provider：真实买币的 1% 硬顶必须读链上真实余额，读不到就 fail-closed。
+    // 用 Turnkey 交易钱包（真实买币出钱方）查 SPL token account，返回整枚代币口径。
+    this.mcpServer.setHoldingsProvider(async (_agentIndex: number, mint: string) => {
+      const conn = this.getSolConnection();
+      const wallet = process.env.AGENT_WALLET_ADDRESS;
+      if (!conn || !wallet) return null;
+      try {
+        const parsed = await conn.getParsedTokenAccountsByOwner(
+          new PublicKey(wallet),
+          { mint: new PublicKey(mint) },
+        );
+        const tokenDecimals = Number(process.env.TARGET_TOKEN_DECIMALS || 6);
+        let total = 0;
+        for (const acc of parsed.value) {
+          const amount = (acc.account.data as any)?.parsed?.info?.tokenAmount;
+          if (amount && typeof amount.uiAmount === 'number') total += amount.uiAmount;
+          else if (amount?.amount != null) total += Number(amount.amount) / Math.pow(10, tokenDecimals);
+        }
+        return { tokenBalance: total };
+      } catch {
+        return null;
+      }
+    });
 
     // 真实签名器（可选）：配置齐全才注入，未配置则 MCP executor 保持 mock（向后兼容）。
     // 网关只持 agent 凭据提交签名；owner 批准由手机/外部完成，网关轮询等待。
@@ -179,7 +204,8 @@ export class GangSoulGateway {
   /** 懒加载 Solana Connection（优先 Helius 主网 RPC，由环境变量注入） */
   private getSolConnection(): Connection | null {
     if (this.solConnection) return this.solConnection;
-    const isMainnet = process.env.SOLANA_NETWORK === "mainnet";
+    const n = (process.env.SOLANA_NETWORK || "").toLowerCase();
+    const isMainnet = n === "mainnet" || n === "mainnet-beta";
     const rpc = isMainnet
       ? process.env.SOLANA_MAINNET_RPC
       : process.env.SOLANA_DEVNET_RPC;
@@ -237,9 +263,22 @@ export class GangSoulGateway {
     if (this.arcExpiresAt && now < this.arcExpiresAt) return;
 
     try {
-      const st = await readArcTokenOnChain();
+      let st = await readArcTokenOnChain();
+      if (st.source === "seed") {
+        // EPROTO/TLS 抖动多为瞬时：回退前再读一次，避免种子值被当成真实成交供应量。
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        st = await readArcTokenOnChain();
+      }
       this.arcState = st;
       this.arcExpiresAt = now + (st.source === "seed" ? 5000 : 30000);
+      if (st.source === "seed") {
+        if (st.fallbackReason !== this.lastArcFallbackReason) {
+          this.lastArcFallbackReason = st.fallbackReason;
+          console.warn("[arc] onchain read fallback to seed:", st.fallbackReason);
+        }
+      } else {
+        this.lastArcFallbackReason = undefined;
+      }
     } catch {
       this.arcState = initialSeedArcState();
       this.arcExpiresAt = now + 5000;
@@ -261,10 +300,11 @@ export class GangSoulGateway {
 
     const options: { verifier?: OnChainPaymentVerifier } = {};
     if (process.env.X402_ONCHAIN === "1") {
-      const rpc =
-        process.env.SOLANA_NETWORK === "mainnet"
-          ? process.env.SOLANA_MAINNET_RPC
-          : process.env.SOLANA_DEVNET_RPC;
+      const n = (process.env.SOLANA_NETWORK || "").toLowerCase();
+      const isMainnet = n === "mainnet" || n === "mainnet-beta";
+      const rpc = isMainnet
+        ? process.env.SOLANA_MAINNET_RPC
+        : process.env.SOLANA_DEVNET_RPC;
       if (rpc) {
         const connection = new Connection(rpc, "confirmed");
         options.verifier = new OnChainPaymentVerifier(

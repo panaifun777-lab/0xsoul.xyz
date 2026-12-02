@@ -131,9 +131,11 @@ function setupTempProfile(cfg: TurnkeySignConfig): { home: string; keyFile: stri
 
 /** 不要求 JSON 输出的 tk 调用（用于 profile create 等纯文本命令）。 */
 async function tkRaw(cfg: TurnkeySignConfig, home: string, args: string[]): Promise<string> {
+  const timeout = Math.max(1000, Number(process.env.TURNKEY_TK_TIMEOUT_MS) || 30000);
   const { stdout, stderr } = await execFileAsync(cfg.tkBin, args, {
     env: { ...process.env, HOME: home },
     maxBuffer: 4 * 1024 * 1024,
+    timeout,
   });
   return (stdout || '') + (stderr || '');
 }

@@ -120,23 +120,31 @@ function extractPrograms(unsignedHex: string): string[] | null {
   }
 }
 
-function collectAllowedProgramIds(quote: JupiterSwapQuote, extra: string[] = []): string[] {
+function collectAllowedProgramIds(extra: string[] = []): string[] {
   const set = new Set<string>(DEFAULT_ALLOWED_PROGRAM_IDS);
   for (const id of extra) if (isPubkey(id)) set.add(id);
   for (const id of (process.env.JUPITER_SWAP_ALLOWED_PROGRAMS || '').split(/[\s,;]+/)) {
     if (isPubkey(id)) set.add(id);
   }
-  const routePlan = Array.isArray(quote?.routePlan) ? quote.routePlan : [];
-  for (const step of routePlan) {
-    const info = step?.swapInfo;
-    for (const candidate of [info?.programId, info?.ammKey]) {
-      if (isPubkey(candidate)) set.add(candidate);
-    }
-  }
   return [...set];
 }
 
+const DEFAULT_ALLOWED_HOSTS = ['lite-api.jup.ag', 'api.jup.ag'];
+
+function isAllowedFetchUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:') return false;
+    const allowed = (process.env.JUPITER_ALLOWED_HOSTS || DEFAULT_ALLOWED_HOSTS.join(','))
+      .split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+    return allowed.includes(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 async function fetchJson(url: string, init: any, timeoutMs: number): Promise<any | null> {
+  if (!isAllowedFetchUrl(url)) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -147,6 +155,31 @@ async function fetchJson(url: string, init: any, timeoutMs: number): Promise<any
     return null;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * Jupiter V6 route 指令 data 里编码了 outAmount（u64 LE）。
+ * 实测布局：offset 16 = inAmount，offset 24 = outAmount。
+ * 只要 data 中出现与 quote.outAmount 相等的 u64，就说明交易与报价一致；
+ * 找不到则 fail-closed，防止「program 白名单通过但交易内容被掉包」。
+ */
+function swapDataReflectsQuote(unsignedHex: string, quote: JupiterSwapQuote): boolean {
+  try {
+    const tx = VersionedTransaction.deserialize(Buffer.from(unsignedHex, 'hex'));
+    const keys = tx.message.staticAccountKeys.map((k) => k.toBase58());
+    const expectedOut = BigInt(String(quote.outAmount));
+    const routeIx = tx.message.compiledInstructions.find(
+      (ix) => keys[ix.programIdIndex] === JUPITER_V6_PROGRAM_ID,
+    );
+    if (!routeIx) return false;
+    const data = Buffer.from(routeIx.data);
+    for (let off = 0; off + 8 <= data.length; off++) {
+      if (data.readBigUInt64LE(off) === expectedOut) return true;
+    }
+    return false;
+  } catch {
+    return false;
   }
 }
 
@@ -181,6 +214,9 @@ export function validateSwapTransaction(
     const allowed = new Set((allowedProgramIds || []).filter((p): p is string => typeof p === 'string'));
     for (const id of programs) {
       if (!allowed.has(id)) return { ok: false, reason: 'unauthorized program: ' + id };
+    }
+    if (!swapDataReflectsQuote(unsignedHex, quote)) {
+      return { ok: false, reason: 'swap instruction does not reflect quote outAmount' };
     }
     return { ok: true };
   } catch (e: any) {
@@ -274,7 +310,7 @@ export async function buildJupiterSwap(
     const programs = extractPrograms(unsignedHex);
     if (!programs) return null;
 
-    const allowed = collectAllowedProgramIds(quote, params.additionalAllowedPrograms || []);
+    const allowed = collectAllowedProgramIds(params.additionalAllowedPrograms || []);
     if (!validateSwapTransaction(unsignedHex, mint, quote, allowed).ok) return null;
 
     return {
