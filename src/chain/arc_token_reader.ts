@@ -95,17 +95,20 @@ export async function readArcTokenOnChain(opts?: {
     return seedArcState(`RPC 初始化失败: ${String(e?.message || e).slice(0, 90)}`);
   }
 
-  const contract = new ethers.Contract(tokenAddress, ERC20_ABI, provider);
-
-  const withTimeout = <T>(p: Promise<T>, label: string): Promise<T> =>
-    Promise.race([
-      p,
-      new Promise<T>((_, reject) =>
-        setTimeout(() => reject(new Error(`${label} 超时`)), timeoutMs),
-      ),
-    ]);
-
   try {
+    const contract = new ethers.Contract(tokenAddress, ERC20_ABI, provider);
+
+    const withTimeout = <T>(p: Promise<T>, label: string): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} 超时`)), timeoutMs);
+      });
+      return Promise.race([p, timeout]).finally(() => {
+        // settle 后清 timer，避免 4 路并发各泄漏一个定时任务
+        if (timer !== undefined) clearTimeout(timer);
+      });
+    };
+
     const [raw, dec, name, symbol] = await Promise.all([
       withTimeout(contract.totalSupply() as Promise<bigint>, "totalSupply"),
       withTimeout(contract.decimals() as Promise<number>, "decimals"),
@@ -132,5 +135,7 @@ export async function readArcTokenOnChain(opts?: {
     };
   } catch (e: any) {
     return seedArcState(`${String(e?.message || e).slice(0, 120)}`);
+  } finally {
+    provider.destroy();
   }
 }

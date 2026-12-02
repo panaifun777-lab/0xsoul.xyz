@@ -1,6 +1,6 @@
 export const ARC_PRODUCTION_CONFIG = {
   chainId: 5042,
-  rpcUrl: "https://thrumming-young-hexagon.arc-mainnet.quiknode.pro/ee85baa1ae83c6a636dec0cb0b9c0d41ebb9cc9d/",
+  rpcUrl: process.env.ARC_RPC_URL || "https://rpc.mainnet.arc.io",
   deployedBlock: 29873315,
   owner: "0x10687368eF1be3f178de0fCCf5EdfF49e1C258B1",
   contracts: {

@@ -1,7 +1,25 @@
 # Jupiter 真实买币切主网执行清单（已实测，待 owner 授权）
 
-> 状态：**第 2 步已执行（ALLOW 策略已加），其余阻塞待 owner 处理**。
-> 实测日期：2026-11-24。所有命令在 VPS `/opt/0xsoul` 与 tk CLI `0xsoul-user`/`0xsoul-agent` profile 下验证。
+> 状态：**P0 安全修复已完成；第 2 步 ALLOW 策略已加。待 owner 充值 + 切网**：
+> 实测日期：2026-11-24；更新：2026-12-02（纳入 P0 修复后的新配置项）。
+> 所有命令在 VPS `/opt/0xsoul` 与 tk CLI `0xsoul-user`/`0xsoul-agent` profile 下验证。
+
+## 切主网前 P0 配置确认表（2026-12-02 新增，逐条核对）
+
+| # | 项 | 切网值 / 验证方式 | 状态 |
+|---|---|---|---|
+| 1 | 钱包 mainnet gas | `AGENT_WALLET_ADDRESS` 余额 > 0（需 owner 转 0.02–0.05 SOL） | [ ] |
+| 2 | swap 总开关 | `JUPITER_SWAP_ENABLED=1`（compose environment） | [ ] |
+| 3 | 网络标识 | `SOLANA_NETWORK=mainnet`（网关已同时认 `mainnet`/`mainnet-beta`） | [ ] |
+| 4 | 目标币小数位 | `TARGET_TOKEN_DECIMALS=<真实值>`（默认 6；9 位币必须设 9，否则 1% 硬顶偏差 1000 倍） | [ ] |
+| 5 | SOL/USD 价锚 | `SOL_USD_PRICE=<主网价>`（不再硬编码 210） | [ ] |
+| 6 | 链上持仓 provider | 网关注入 `setHoldingsProvider`，读不到链上持仓时 fail-closed；preview 应返回 `holdingsDataSource:'onchain'` | [ ] |
+| 7 | Jupiter data 校验 | 新增 `swapDataReflectsQuote`，报价 outAmount 与交易 data 不符即拒；`buildJupiterSwap` 干跑应返回非空 | [ ] |
+| 8 | tk 超时 | `TURNKEY_TK_TIMEOUT_MS`（默认 30s），轮询不再永久悬挂 | [ ] |
+| 9 | Turnkey 策略 | `jupiter-swap-backstop-v1`（见第 2 步）已创建，勿重复 | [x] |
+| 10 | owner 手机确认 | `CONFIRM_OWNER_PUBKEY` 已配；owner 私钥在手机上；STRONG 档需 `secondFactor` | [ ] |
+
+每一步失败都 fail-closed，不要为通过而关确认锁/持仓校验/白名单。
 
 ## 执行进度（2026-11-24）
 
@@ -50,13 +68,19 @@
 1. owner 转 0.02–0.05 SOL 到 `AGENT_WALLET_ADDRESS`，用 `getBalance` 确认 > 0。
 2. ~~用 tk CLI 创建上面的 ALLOW 策略~~ **已完成**：`jupiter-swap-backstop-v1`
    （policyId `c42500a9-bfed-49d3-95de-03e31c62cb62`），`policy list` 已核对。无需重复创建。
-3. 改 `docker-compose.yml` 第 31 行 `SOLANA_NETWORK=devnet` → `mainnet`，
-   并加 `JUPITER_SWAP_ENABLED=1`（可选 `JUPITER_QUOTE_ENABLED=1` 让价格也走真实报价）。
-   同时删除 `.env` 第 12 行重复的 `SOLANA_NETWORK=devnet`（保留第 71 行 mainnet）。
+3. 改 `docker-compose.yml`（先 `grep -n` 核对行号，可能已漂移）：
+   - `SOLANA_NETWORK=devnet` → `mainnet`
+   - 新增 `JUPITER_SWAP_ENABLED=1`
+   - 新增 `TARGET_TOKEN_DECIMALS=<目标币真实小数位>`
+   - `SOL_USD_PRICE` 若 env 中缺失则新增（价目表依赖它）
+   - 清理 `.env` 里重复的 `SOLANA_NETWORK`（只保留一条 mainnet）。
+   逐行 diff 核对后再执行下一步。
 4. `docker compose build gang-gateway && docker compose up -d --force-recreate gang-gateway`。
 5. 验证：容器日志出现 `live swap signer ENABLED`；`gang_preview` 返回
    `executionMode: turnkey-jupiter-swap`、`priceDataSource: jupiter`、
-   `preview.liveSwap` 存在且含 minOut/programs。
+   `preview.liveSwap` 存在且含 minOut/programs、
+   `preview.holdingsDataSource:'onchain'`（链上持仓读成功）、
+   `preview.tokenDecimalsAssumed` = 你设置的小数位。任一项不符立即停，不要继续买币。
 6. **第一笔真实买币必须小额**：`solAmount ≤ 0.005 SOL`，owner 手机批准 + secondFactor，
    观察 `/v1/confirm/status` 的 `signingActivities` 到 `BROADCASTED` 并拿到 txid，
    在 Solana Explorer 核对成交价与 minOut。确认无误后再逐步放大到 1.5 SOL 硬顶内。
@@ -68,3 +92,5 @@
 - Turnkey 策略只做粗粒度 backstop；目标 mint / minOut / 滑点 / 顶层程序白名单由网关层保证，
   任何一层失败都 fail-closed，绝不伪造成交。
 - 本清单不含任何私钥/API key；所有密钥仍在既有 env 与 owner 设备上。
+- P0 新增的三道闸门（instruction data 校验、链上持仓 provider、程序白名单）任何一道 fail-closed 都不要绕过。
+- 不要为了"让它通过"临时关掉确认锁、持仓校验或程序白名单——那等于把资金暴露给掉包交易。
