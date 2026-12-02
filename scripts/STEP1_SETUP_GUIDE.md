@@ -38,7 +38,7 @@
 | 编号 | 事项 | 默认值 / 选项 |
 |---|---|---|
 | N1 | 试点范围 | 自用先行（推荐）/ 对外 |
-| N2 | 确认阈值 | **无免确认档（已与网关运行时对齐）**：`allConfirm=true`、`exemptSingleSol=0`；强确认线 1 SOL、日累计 0.5 SOL、有效期 3 分钟；`sell/graduate/transfer/config` 强制强确认。原 0.10 / 0.50 / 1.00 SOL 提案已作废，勿再引用。 |
+| N2 | 确认阈值 | **按网络分化，勿写成单一口径**：devnet 或 `CONFIRM_ALL_CONFIRM=1` 时 `allConfirm=true`、免确认线归 0（当前线上 devnet 即此状态）；**mainnet 默认 `allConfirm=false`，免确认线 = 0.1 SOL**（`src/config/confirm.ts:47-51`）。不变项：强确认线 1 SOL、日累计 0.5 SOL、有效期 3 分钟，`sell/graduate/transfer/config` 强制强确认。原 0.10 / 0.50 / 1.00 SOL 三段提案已作废；切主网时必须显式拍板是否用 `CONFIRM_ALL_CONFIRM=1` 关闭免确认档。 |
 | N3 | 发币门时点 | 参数表六处全定才开（推荐）/ 先开 85 SOL 窄门 |
 | P0-1 | 金库阈值与时间锁 | 默认 2-of-3、24h；按链上字节码核验结果定稿 |
 | P0-2 | 工具 allowlist / mint allowlist | 默认 Jupiter/System/ComputeBudget/SPL/Token-2022/ATA；mint 待填 |
