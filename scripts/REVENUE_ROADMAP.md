@@ -3,6 +3,7 @@
 > 文档性质：只读代码审计 + 可执行方案。本次只新建本文档，不改代码、不提交 git。
 > 代码基线：本地仓库 `D:/桌面迁移_2026-11-07/0X.soul`，GitHub HEAD `99ff0ec`（VPS/GitHub 已同步）。
 > 计价口径：金额以 **USDC** 计；工时按 1 名熟悉本仓库的工程师「人日」估算；收入区间是保守预期，不含融资/补贴。
+> **2026-12-05 更新（signals 真实化已上线）**：`buildAlphaSignals()` 已改为只交付真实链上数据、按档位足额校验、无真实数据返回 503 不收费（提交 `7d25604`）。线上实测：ARC 链上读数可用（真实 supply 0.001），但 bonding curve 程序 ID `GangLaunchpad111...` 是占位符、链上账户不存在，curve 数据仍为 seed。因此**当前仅 1 条真实数据可用，只有 STANDARD_ALPHA（1 条/$0.1）档可售，PREMIUM/WHALE/INSTITUTIONAL 档会 fail-closed 拒绝收费**。这是正确行为；要开放高价档，必须先部署真实 bonding curve 程序或接入更多真实数据源。
 
 ---
 
