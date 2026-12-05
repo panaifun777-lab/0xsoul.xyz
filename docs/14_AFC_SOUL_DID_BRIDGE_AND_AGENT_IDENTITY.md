@@ -235,7 +235,7 @@ pub struct AgentPassport {
 | 1 | 代币发行创建费 | Solana | `launch_token` 指令内向 `fee_receiver` 转账 | 0.02 SOL / 次 |
 | 2 | 联合曲线交易手续费 | Solana | 买卖各扣 1%（`TRADING_FEE_BPS=100`），其中 `GANG_PROTOCOL_FEE_BPS` 归协议 | 20 bps 归协议 |
 | 3 | 毕业注入 DEX 服务费 | Solana | 满标时按档位收取（MICRO 0.25 / STANDARD 0.5 / WHALE 0.85 SOL） | 按档位 |
-| 4 | x402 信号订阅费 | Solana | `GET /v1/signals/alpha` 返回 402，付款后解锁 | 按档位 0.1/0.25/1/5 USDC（权威价目 `/v1/x402/prices`），feeSol 0.005 |
+| 4 | x402 信号订阅费 | Solana | `GET /v1/signals/alpha` 返回 402，付款后解锁 | 按档位 0.1/0.25/1/5 USDC（权威价目 `/v1/x402/prices`）；feeSol 仅为历史展示字段，不代表实际扣款 |
 | 5 | `.soul` 域名注册与续费 | **Arc L1** | `ArcNameRegistrar` 的 `transferFrom(payer, treasury, price)` 直接进 beneficiary | 8 / 16 / 160 USDC 每年 |
 
 ### 4.2 收益地址的正确配置方式

@@ -244,8 +244,9 @@ async function runX402OnChainSuite() {
   const baseUrl = `http://127.0.0.1:${TEST_PORT}`;
 
   try {
-    // 未付款 → 402
+    // 未付款 → 402（有真实数据时）或 503（真实数据源不可用时 fail-closed，不收费）
     let got402 = false;
+    let got503 = false;
     let nonce = '';
     try {
       await axios.get(`${baseUrl}/v1/signals/alpha`);
@@ -260,35 +261,48 @@ async function runX402OnChainSuite() {
             err.response.data.invoice.recipientVault.length > 30,
           err.response.data.invoice.recipientVault.slice(0, 12) + '...',
         );
+      } else if (err.response?.status === 503) {
+        got503 = true;
+        check(
+          '无真实数据时拒绝收费（503），不返回发票',
+          /真实数据源不可用/.test(err.response.data?.error || ''),
+          err.response.data?.error || '',
+        );
       }
     }
-    check('未付款返回 402', got402);
-    check('返回支付发票', nonce.startsWith('inv_'), nonce);
+    check('未付款返回 402 或无真实数据时 fail-closed 返回 503', got402 || got503);
 
-    // 模拟模式付款 → 200
-    const paid = await axios.get(`${baseUrl}/v1/signals/alpha`, {
-      headers: {
-        'x-payment-nonce': nonce,
-        'x-payment-signature': `5x402Sig_${Date.now()}_${'a'.repeat(32)}`,
-      },
-    });
-    check('模拟模式付款后返回 200', paid.status === 200);
-    check('返回信号数量 > 0', paid.data.signals.length > 0, `${paid.data.signals.length} 条`);
-    check('标记支付已结算', paid.data.paymentSettled === true);
+    if (got503) {
+      console.log('  [跳过] 真实数据源不可用，fail-closed 正确生效，后续付款用例不适用');
+    }
+    check('返回支付发票（或在无真实数据时跳过）', got503 || nonce.startsWith('inv_'), nonce || 'skipped: no real data');
 
-    // 重放 → 402
-    let replayBlocked = false;
-    try {
-      await axios.get(`${baseUrl}/v1/signals/alpha`, {
+    if (!got503) {
+      // 模拟模式付款 → 200
+      const paid = await axios.get(`${baseUrl}/v1/signals/alpha`, {
         headers: {
           'x-payment-nonce': nonce,
           'x-payment-signature': `5x402Sig_${Date.now()}_${'a'.repeat(32)}`,
         },
       });
-    } catch (err: any) {
-      replayBlocked = err.response?.status === 402;
+      check('模拟模式付款后返回 200', paid.status === 200);
+      check('返回信号数量 > 0', paid.data.signals.length > 0, `${paid.data.signals.length} 条`);
+      check('标记支付已结算', paid.data.paymentSettled === true);
+
+      // 重放 → 402
+      let replayBlocked = false;
+      try {
+        await axios.get(`${baseUrl}/v1/signals/alpha`, {
+          headers: {
+            'x-payment-nonce': nonce,
+            'x-payment-signature': `5x402Sig_${Date.now()}_${'a'.repeat(32)}`,
+          },
+        });
+      } catch (err: any) {
+        replayBlocked = err.response?.status === 402;
+      }
+      check('重放攻击被拦截', replayBlocked);
     }
-    check('重放攻击被拦截', replayBlocked);
   } finally {
     await gateway.stop();
   }

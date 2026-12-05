@@ -45,6 +45,13 @@ import {
 } from "../x402/store";
 import { GangSoulMcpServer } from "../mcp/server";
 
+type AlphaSignalWithRealType = Omit<AlphaSignalData, 'signalType'> & {
+  signalType: AlphaSignalData['signalType'] | 'BONDING_CURVE_PROGRESS' | 'TOKEN_SUPPLY_ONCHAIN' | 'INSUFFICIENT_REAL_DATA';
+};
+
+const ALPHA_DATA_NOTE =
+  'recommendedBuyRange=[0,0] 表示无真实 fair price，未编造价格；ARC 信号 smartMoneyInflowSol=0 表示无真实 SOL 流入数据；INSUFFICIENT_REAL_DATA 为不足标记，不计入 deliveredCount。';
+
 export class GangSoulGateway {
   private fastify = Fastify({ logger: false });
   private cluster: SolanaAgentClusterManager;
@@ -341,7 +348,10 @@ export class GangSoulGateway {
         mode: this.engine.isOnChainMode() ? "onchain" : "memory",
         store: this.engine.getStoreType(),
         endpoint: "/v1/signals/alpha",
+        // feeSol 仅作历史兼容字段；实际扣款按 tiers 的 USDC 档位折算，不是固定 0.005 SOL
         feeSol: Number(process.env.ALPHA_SIGNAL_FEE_SOL || 0.005),
+        priceUnit: "USDC",
+        priceNote: "按 tiers 中 USDC 档位计价；feeSol 为历史展示字段，不代表实际扣款金额。",
         tiers: Object.entries(TIER_PRICING).map(([key, p]) => ({
           tier: key,
           label: p.label,
@@ -741,8 +751,27 @@ curl -s https://0xsoul.xyz/v1/mcp -H 'Content-Type: application/json' \\
         const { tier, price } = resolveTier(requestedTier);
         const cost = priceForAsset(price, asset);
 
+        const alphaMeta = this.alphaSignalDeliveryMeta(price.signalCount);
+        if (!alphaMeta.hasRealData) {
+          return reply.status(503).send({
+            success: false,
+            error: "真实数据源不可用，拒绝交付",
+            reason: "真实数据源不可用，拒绝交付",
+            ...alphaMeta,
+          });
+        }
+        // 按档位足额交付：真实数据不足时拒绝高价档，不让买方花 5 条的钱拿 2 条。
+        if (alphaMeta.partialDelivery) {
+          return reply.status(402).send({
+            error: "该档位需要的真实信号条数不足，拒绝收费",
+            reason: `档位 ${tier} 需要 ${price.signalCount} 条，当前仅 ${alphaMeta.deliveredCount} 条真实数据`,
+            suggestion: `请改用 signalCount <= ${alphaMeta.deliveredCount} 的低档位`,
+            ...alphaMeta,
+          });
+        }
+
         if (!nonce || !signature) {
-          const signals = this.buildAlphaSignals();
+          const signals = this.buildAlphaSignals(price.signalCount);
           const thoughtHash = this.buildThoughtHash(signals[0]);
           const invoice = await this.engine.createInvoice(
             asset === "USDC" ? 0 : cost, // USDC 结算时 SOL 金额为 0
@@ -753,6 +782,8 @@ curl -s https://0xsoul.xyz/v1/mcp -H 'Content-Type: application/json' \\
           return reply.status(402).send({
             error: "Payment required to access premium alpha signals",
             invoice,
+            ...alphaMeta,
+            dataNote: ALPHA_DATA_NOTE,
           });
         }
 
@@ -767,7 +798,7 @@ curl -s https://0xsoul.xyz/v1/mcp -H 'Content-Type: application/json' \\
           });
         }
 
-        const signals = this.buildAlphaSignals();
+        const signals = this.buildAlphaSignals(price.signalCount);
         const receipt = await this.engine.getSettlementReceipt(signature);
         // 买方 attestation：把 thoughtHash 与该笔付款不可抵赖地绑定，买方可用公开盐复算验证
         const attestation = receipt
@@ -781,6 +812,8 @@ curl -s https://0xsoul.xyz/v1/mcp -H 'Content-Type: application/json' \\
           paymentSettled: true,
           receipt,
           attestation,
+          ...alphaMeta,
+          dataNote: ALPHA_DATA_NOTE,
         });
       },
     );
@@ -865,35 +898,105 @@ curl -s https://0xsoul.xyz/v1/mcp -H 'Content-Type: application/json' \\
     await this.fastify.close();
   }
 
-  /** 生成示例高阶 Alpha 信号（M2M 付费数据流） */
-  private buildAlphaSignals(): AlphaSignalData[] {
+  /** 按档位条数交付：仅用已缓存链上状态构造信号，不足部分显式标记，绝不编造数值 */
+  private buildAlphaSignals(count: number): AlphaSignalData[] {
+    const n = Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), 5) : 0;
     const now = Date.now();
-    return [
-      {
-        mint: "GgZcyZ8A2wWxULFPfjJ6deUMqmoN1QDpLnZVGkBkiVcL",
+    const signals: AlphaSignalWithRealType[] = [];
+
+    if (n >= 1) {
+      const cs = this.curveState;
+      signals.push({
+        mint: process.env.TARGET_MINT || "GgZcyZ8A2wWxULFPfjJ6deUMqmoN1QDpLnZVGkBkiVcL",
         symbol: "0x.SOUL",
-        signalType: "WHALE_ACCUMULATION",
-        confidenceScore: 0.92,
-        smartMoneyInflowSol: 3.4,
-        recommendedBuyRange: [0.000000027, 0.000000031],
+        signalType: "BONDING_CURVE_PROGRESS",
+        confidenceScore: cs.source === "onchain" ? 0.9 : 0.3,
+        smartMoneyInflowSol: cs.totalRaisedSol,
+        recommendedBuyRange: [0, 0],
         generatedAt: now,
-      },
-      {
-        mint: "So11111111111111111111111111111111111111112",
-        symbol: "SOL",
-        signalType: "BREAKOUT_MOMENTUM",
-        confidenceScore: 0.78,
-        smartMoneyInflowSol: 12.1,
-        recommendedBuyRange: [180, 195],
+      });
+    }
+    if (n >= 2) {
+      const arc = this.arcState;
+      signals.push({
+        mint: arc.contractAddress,
+        symbol: arc.symbol || arc.name,
+        signalType: "TOKEN_SUPPLY_ONCHAIN",
+        confidenceScore: arc.source === "onchain" ? 0.9 : 0.3,
+        smartMoneyInflowSol: 0,
+        recommendedBuyRange: [0, 0],
         generatedAt: now,
+      });
+    }
+    // 真实源只有 curve + arc 两个；其余条目是诚实标记，不计入 deliveredCount
+    for (let i = signals.length; i < n; i++) {
+      signals.push({
+        mint: "",
+        symbol: "",
+        signalType: "INSUFFICIENT_REAL_DATA",
+        confidenceScore: 0,
+        smartMoneyInflowSol: 0,
+        recommendedBuyRange: [0, 0],
+        generatedAt: now,
+      });
+    }
+    return signals as unknown as AlphaSignalData[];
+  }
+
+  /** 交付透明度字段：整体数据源、实际条数、缺口原因；503 与 402/200 共用同一口径 */
+  private alphaSignalDeliveryMeta(requestedCount: number) {
+    const curveOnchain = this.curveState.source === "onchain";
+    const arcOnchain = this.arcState.source === "onchain";
+    const capped = Math.min(Math.max(0, requestedCount), 5);
+    const deliveredCount = Math.min((curveOnchain ? 1 : 0) + (arcOnchain ? 1 : 0), capped);
+    const fallbackReason =
+      [
+        curveOnchain ? undefined : this.curveState.fallbackReason || "curve source=seed",
+        arcOnchain ? undefined : this.arcState.fallbackReason || "arc source=seed",
+      ]
+        .filter(Boolean)
+        .join("; ") || undefined;
+
+    return {
+      hasRealData: curveOnchain || arcOnchain,
+      dataSource: (curveOnchain && arcOnchain ? "onchain" : "seed") as "onchain" | "seed",
+      deliveredCount,
+      requestedCount: capped,
+      partialDelivery: deliveredCount < capped,
+      ...(fallbackReason ? { fallbackReason } : {}),
+      sourceDetail: {
+        curve: {
+          source: this.curveState.source,
+          totalRaisedSol: this.curveState.totalRaisedSol,
+          graduationTargetSol: this.curveState.graduationTargetSol,
+          bondingCurveProgressPercent: this.curveState.bondingCurveProgressPercent,
+          isGraduated: this.curveState.isGraduated,
+          fallbackReason: this.curveState.fallbackReason,
+        },
+        arc: {
+          source: this.arcState.source,
+          name: this.arcState.name,
+          symbol: this.arcState.symbol,
+          contractAddress: this.arcState.contractAddress,
+          chainId: this.arcState.chainId,
+          totalSupplyFormatted: this.arcState.totalSupplyFormatted,
+          fallbackReason: this.arcState.fallbackReason,
+        },
       },
-    ];
+    };
   }
 
   /** 将信号推理内容哈希，绑定到发票 / 结算回执的 thoughtHash（支付即证明、决策可审计） */
   private buildThoughtHash(signal: AlphaSignalData): string {
+    // generatedAt 与链上数值随刷新变化，只绑定稳定身份字段，保证发票与交付复算一致
+    const canonical = {
+      signalType: signal.signalType,
+      mint: signal.mint,
+      symbol: signal.symbol,
+      recommendedBuyRange: signal.recommendedBuyRange,
+    };
     return (
-      "0x" + createHash("sha256").update(JSON.stringify(signal)).digest("hex")
+      "0x" + createHash("sha256").update(JSON.stringify(canonical)).digest("hex")
     );
   }
 }

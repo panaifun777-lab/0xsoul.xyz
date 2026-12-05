@@ -97,8 +97,8 @@
 | INSTITUTIONAL | 5 | 5 |
 
 - USDC 为权威价；SOL 金额由 `SOL/USD` 实时折算（`solAmountFor()`），不再硬编码。
-- 链上网络费 `feeSol` 默认 0.005（可用 `ALPHA_SIGNAL_FEE_SOL` 覆盖）。
-- 历史上出现过 0.05 USDC / 0.005 SOL / 0.1–5 USDC 三套口径，均已作废；以本节与 `/v1/x402/prices` 为准。`docs/06_X402_PAYMENT_AND_SIGNALS.md` 中仍留有一处旧的「0.05 USDC」表述，该文件不在本轮修订范围，将由主 agent 同步更正。
+- `feeSol` 是历史展示字段（默认 0.005），**不代表实际扣款**：实际按 tiers 的 USDC 档位折算 SOL 收取。对外报价一律说 USDC，不说 0.005 SOL。
+- 历史上出现过 0.05 USDC / 0.005 SOL / 0.1–5 USDC 三套口径，均已作废；以本节与 `/v1/x402/prices` 为准。`docs/06_X402_PAYMENT_AND_SIGNALS.md` 的旧表述已同步更正。
 
 **状态**：
 
